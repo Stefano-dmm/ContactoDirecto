@@ -8,7 +8,13 @@ import React, {
   useState,
 } from 'react';
 import { chatInicial, fichaDemo } from '../data/mock';
-import { api, getWsUrl, onApiHostChange } from '../api/client';
+import {
+  api,
+  getWsUrl,
+  isHostedWeb,
+  onApiHostChange,
+  supportsWebSocket,
+} from '../api/client';
 import {
   Alerta,
   ChatMessage,
@@ -59,29 +65,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     alertaActivaId.current = alertaActiva?.id ?? null;
   }, [alertaActiva]);
 
+  const applyAlertas = useCallback((list: Alerta[]) => {
+    setAlertas(list);
+    if (alertaActivaId.current) {
+      const current = list.find((a) => a.id === alertaActivaId.current);
+      if (current) setAlertaActiva(current);
+    }
+  }, []);
+
   const syncFromServer = useCallback(async () => {
     try {
       const health = await api.health();
       setServerOk(true);
-      const lan = health.lan?.length ? health.lan.join(', ') : 'localhost';
-      setServerInfo(`Servidor OK · ${health.clients} cliente(s) · LAN: ${lan}`);
+      if (health.runtime === 'vercel' || isHostedWeb()) {
+        setServerInfo(`API Vercel OK · ${health.alertas} alerta(s)`);
+      } else {
+        const lan = health.lan?.length ? health.lan.join(', ') : 'localhost';
+        setServerInfo(`Servidor OK · ${health.clients} cliente(s) · LAN: ${lan}`);
+      }
       const [a, m] = await Promise.all([api.getAlertas(), api.getMessages()]);
-      setAlertas(a);
+      applyAlertas(a);
       setMessages(m);
     } catch {
       setServerOk(false);
-      setServerInfo('Sin servidor. Ejecuta: npm run server');
+      setServerInfo(
+        isHostedWeb()
+          ? 'Sin API en Vercel. Revisa el deploy de /api.'
+          : 'Sin servidor. Ejecuta: npm run server'
+      );
     }
-  }, []);
+  }, [applyAlertas]);
 
   useEffect(() => {
     syncFromServer();
 
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    const useWs = supportsWebSocket();
 
     const connect = () => {
-      if (closed) return;
+      if (closed || !useWs) return;
       try {
         const ws = new WebSocket(getWsUrl());
         wsRef.current = ws;
@@ -100,12 +123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               payload: unknown;
             };
             if (msg.event === 'alertas') {
-              const list = msg.payload as Alerta[];
-              setAlertas(list);
-              if (alertaActivaId.current) {
-                const current = list.find((a) => a.id === alertaActivaId.current);
-                if (current) setAlertaActiva(current);
-              }
+              applyAlertas(msg.payload as Alerta[]);
             }
             if (msg.event === 'messages') {
               setMessages(msg.payload as ChatMessage[]);
@@ -138,8 +156,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    connect();
-    const poll = setInterval(syncFromServer, 8000);
+    if (useWs) connect();
+
+    // En Vercel no hay WS: polling más frecuente. En LAN el WS cubre lo real-time.
+    const pollMs = useWs ? 8000 : 2500;
+    const poll = setInterval(syncFromServer, pollMs);
 
     return () => {
       closed = true;
@@ -147,7 +168,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearInterval(poll);
       wsRef.current?.close();
     };
-  }, [syncFromServer, hostTick]);
+  }, [syncFromServer, hostTick, applyAlertas]);
 
   const activarAlerta = useCallback(
     async (modo: ConnectionMode, descripcion?: string) => {
@@ -178,7 +199,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return [nueva, ...prev];
         });
       } catch {
-        // Fallback local si el servidor no está
         const local: Alerta = {
           id: `A-${Math.floor(1000 + Math.random() * 9000)}`,
           titulo: draft.titulo!,
@@ -240,6 +260,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (text: string, from: ChatMessage['from']) => {
       try {
         await api.postMessage(text, from);
+        // Refresco inmediato útil en Vercel (sin WS)
+        if (!supportsWebSocket()) {
+          const m = await api.getMessages();
+          setMessages(m);
+        }
       } catch {
         setMessages((prev) => [
           ...prev,

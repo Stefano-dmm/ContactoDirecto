@@ -15,19 +15,36 @@ export function setApiHost(host: string) {
   hostListeners.forEach((cb) => cb());
 }
 
+/** Web desplegada (Vercel u otro host) → API same-origin en /api */
+export function isHostedWeb(): boolean {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  if (!host || host === 'localhost' || host === '127.0.0.1') return false;
+  return true;
+}
+
+/** WebSocket solo en LAN / desarrollo local */
+export function supportsWebSocket(): boolean {
+  return !isHostedWeb();
+}
+
 export function getApiHost(): string {
   if (overrideHost) return overrideHost;
 
-  // Web: usa el host desde el que abriste la app
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
     return window.location.hostname;
   }
 
-  // Celular / Expo Go: IP de la PC en la LAN
   return DEFAULT_LAN_HOST;
 }
 
 export function getApiBase(): string {
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
+  if (fromEnv) return fromEnv;
+
+  // Vercel / producción web: rutas relativas /api/*
+  if (isHostedWeb()) return '';
+
   return `http://${getApiHost()}:${API_PORT}`;
 }
 
@@ -49,9 +66,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () =>
-    request<{ ok: boolean; alertas: number; clients: number; lan: string[] }>(
-      '/api/health'
-    ),
+    request<{
+      ok: boolean;
+      alertas: number;
+      clients: number;
+      lan: string[];
+      runtime?: string;
+    }>('/api/health'),
   getAlertas: () => request<Alerta[]>('/api/alertas'),
   createAlerta: (body: Partial<Alerta>) =>
     request<Alerta>('/api/alertas', {

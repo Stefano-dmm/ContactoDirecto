@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { getApiHost, setApiHost } from '../api/client';
+import { getApiHost, isHostedWeb, setApiHost } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
@@ -41,6 +41,7 @@ const roles: {
 export function RoleSelectScreen() {
   const { setRole, serverOk, serverInfo } = useApp();
   const [host, setHost] = useState(getApiHost());
+  const hosted = isHostedWeb();
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -48,29 +49,35 @@ export function RoleSelectScreen() {
         <Text style={styles.brand}>CONTACTO DIRECTO</Text>
         <Text style={typography.title}>Elige tu perfil</Text>
         <Text style={styles.lead}>
-          Prototipo IHC · alertas compartidas por red local
+          {hosted
+            ? 'Prototipo IHC · alertas sincronizadas vía API'
+            : 'Prototipo IHC · alertas compartidas por red local'}
         </Text>
         <View style={[styles.server, serverOk ? styles.serverOk : styles.serverBad]}>
           <Text style={styles.serverText}>{serverInfo}</Text>
         </View>
-        <Text style={styles.hostLabel}>IP del servidor (tu PC)</Text>
-        <View style={styles.hostRow}>
-          <TextInput
-            style={styles.hostInput}
-            value={host}
-            onChangeText={setHost}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="10.77.22.113"
-            placeholderTextColor={colors.muted}
-          />
-          <Pressable
-            style={styles.hostBtn}
-            onPress={() => setApiHost(host)}
-          >
-            <Text style={styles.hostBtnText}>Usar</Text>
-          </Pressable>
-        </View>
+        {!hosted ? (
+          <>
+            <Text style={styles.hostLabel}>IP del servidor (tu PC)</Text>
+            <View style={styles.hostRow}>
+              <TextInput
+                style={styles.hostInput}
+                value={host}
+                onChangeText={setHost}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="10.77.22.113"
+                placeholderTextColor={colors.muted}
+              />
+              <Pressable
+                style={styles.hostBtn}
+                onPress={() => setApiHost(host)}
+              >
+                <Text style={styles.hostBtnText}>Usar</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
 
         {roles.map((r) => (
           <Pressable

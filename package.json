@@ -32,7 +32,12 @@
     "ios": "expo start --ios",
     "web": "expo start --web --lan",
     "server": "node server/index.js",
-    "dev:lan": "node server/index.js"
+    "dev:lan": "node server/index.js",
+    "build:web": "expo export -p web",
+    "vercel-build": "expo export -p web"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "private": true
 }
